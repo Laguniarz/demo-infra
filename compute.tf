@@ -26,7 +26,7 @@ resource "aws_db_instance" "app" {
   allocated_storage      = 100
   username               = "app"
   password               = "SuperSecret123!"
-  publicly_accessible    = true
+  publicly_accessible    = false
   storage_encrypted      = false
   skip_final_snapshot    = true
   vpc_security_group_ids = [aws_security_group.app.id]

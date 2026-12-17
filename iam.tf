@@ -8,10 +8,19 @@ resource "aws_iam_user_policy" "backup" {
   user = aws_iam_user.backup.name
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = "*"
-      Resource = "*"
-    }]
+    Statement = [
+      {
+        Sid      = "ListBackupBucket"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
+        Resource = aws_s3_bucket.customer_exports.arn
+      },
+      {
+        Sid      = "ReadWriteBackupObjects"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${aws_s3_bucket.customer_exports.arn}/*"
+      }
+    ]
   })
 }
