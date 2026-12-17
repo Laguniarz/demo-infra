@@ -29,7 +29,7 @@ env:
   TFAUDIT_MAX_FINDINGS: "4"
   TFAUDIT_EFFORT: medium
   AWS_REGION: eu-central-1
-  TFAUDIT_VERSION: main  # docelowo tag, np. v0.3.0
+  TFAUDIT_VERSION: v0.1.0
 
 jobs:
   review:
