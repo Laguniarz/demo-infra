@@ -20,14 +20,14 @@ resource "aws_instance" "app" {
 }
 
 resource "aws_db_instance" "app" {
-  identifier             = "app-${var.env}"
-  engine                 = "postgres"
-  instance_class         = "db.r6g.2xlarge"
-  allocated_storage      = 100
-  username               = "app"
-  password               = "SuperSecret123!"
-  publicly_accessible    = true
-  storage_encrypted      = false
-  skip_final_snapshot    = true
-  vpc_security_group_ids = [aws_security_group.app.id]
+  identifier                  = "app-${var.env}"
+  engine                      = "postgres"
+  instance_class              = "db.r6g.2xlarge"
+  allocated_storage           = 100
+  username                    = "app"
+  manage_master_user_password = true
+  publicly_accessible         = false
+  storage_encrypted           = false
+  skip_final_snapshot         = true
+  vpc_security_group_ids      = [aws_security_group.app.id]
 }
