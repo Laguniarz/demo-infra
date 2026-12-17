@@ -1,0 +1,105 @@
+# tf-audit-agent w CI:
+# - przy każdym PR zmieniającym Terraform agent robi audyt i zostawia JEDEN komentarz-recenzję
+#   (przy kolejnych commitach aktualizuje go, zamiast dodawać nowe),
+# - w każdy poniedziałek rano i na żądanie robi pełny audyt i otwiera szkic PR z poprawkami.
+#
+# Wymaga w Settings repo:
+#   Secrets -> ANTHROPIC_API_KEY
+#   Variables -> TFAUDIT_ROLE_ARN  (rola tylko do odczytu, tworzona przez deploy/github-oidc w tf-audit-agent)
+name: tfaudit
+
+on:
+  pull_request:
+    paths: ["**.tf", "**.tfvars"]
+  schedule:
+    - cron: "0 6 * * 1"  # poniedziałek 7:00 czasu polskiego (zimą)
+  workflow_dispatch:
+
+# Domyślnie najmniej, co się da. Każdy job dostaje tylko to, czego potrzebuje.
+permissions:
+  contents: read
+
+# Nowy commit w PR przerywa poprzedni audyt: nie płacimy dwa razy za to samo.
+concurrency:
+  group: tfaudit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TFAUDIT_MODEL: claude-opus-5-5
+  TFAUDIT_MAX_FINDINGS: "4"
+  TFAUDIT_EFFORT: medium
+  AWS_REGION: eu-central-1
+  TFAUDIT_VERSION: main  # docelowo tag, np. v0.3.0
+
+jobs:
+  review:
+    # PR z forka nie dostaje sekretów. Celowo NIE używamy pull_request_target:
+    # uruchamiałby kod i pliki z cudzego forka z dostępem do sekretów i AWS.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write  # komentarz w PR
+      id-token: write  # OIDC do AWS, bez kluczy dostępowych
+    steps:
+      - uses: actions/checkout@v7
+      - name: Katalog na wyniki poza audytowanym repo
+        run: echo "TFAUDIT_HOME=$RUNNER_TEMP/tfaudit-home" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "tfaudit @ git+https://github.com/Laguniarz/tf-audit-agent@${TFAUDIT_VERSION}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.TFAUDIT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Audyt i komentarz w PR
+        run: tfaudit . --comment-pr ${{ github.event.pull_request.number }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tfaudit-review-${{ github.run_id }}
+          path: ${{ env.TFAUDIT_HOME }}/runs/
+          retention-days: 14
+
+  fix:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write  # wypchnięcie gałęzi tfaudit/* (nigdy main)
+      pull-requests: write  # szkic PR
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Katalog na wyniki poza audytowanym repo
+        run: echo "TFAUDIT_HOME=$RUNNER_TEMP/tfaudit-home" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "tfaudit @ git+https://github.com/Laguniarz/tf-audit-agent@${TFAUDIT_VERSION}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.TFAUDIT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Audyt i szkic PR z poprawkami
+        run: tfaudit . --open-pr
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tfaudit-fix-${{ github.run_id }}
+          path: ${{ env.TFAUDIT_HOME }}/runs/
+          retention-days: 30
